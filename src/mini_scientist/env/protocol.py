@@ -40,6 +40,7 @@ def build_system_prompt(
         raise ValueError(f"max_batch must be >= 1, got {max_batch}")
 
     var_list = ", ".join(f"x{i}" for i in range(n_vars))
+    example_inputs = json.dumps({f"x{i}": 0 for i in range(n_vars)})
     lines = [
         f"You are a scientist discovering a hidden Boolean law f({var_list}) -> {{0, 1}}.",
         f"Valid variables are x0..x{n_vars - 1} (each must be 0 or 1).",
@@ -56,9 +57,22 @@ def build_system_prompt(
             '{"name": "run_experiment", "arguments": {"inputs_list": [{...}, ...]}} '
             "(each input vector consumes 1 query from your budget)."
         )
-    lines.append(
-        'and finish with <tool_call>{"name": "submit_hypothesis", '
-        '"arguments": {"expression": "..."}}</tool_call>.'
+    lines.extend(
+        [
+            (
+                'and finish with <tool_call>{"name": "submit_hypothesis", '
+                '"arguments": {"expression": "..."}}</tool_call>.'
+            ),
+            (
+                "Keep reasoning brief (1-3 sentences inside <think>...</think>), then output "
+                "exactly ONE <tool_call>...</tool_call> JSON block and stop immediately. "
+                "Do not fabricate <tool_response> blocks."
+            ),
+            (
+                'Example: <tool_call>{"name": "run_experiment", '
+                f'"arguments": {{"inputs": {example_inputs}}}}}</tool_call>'
+            ),
+        ]
     )
     return "\n".join(lines)
 

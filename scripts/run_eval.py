@@ -106,6 +106,28 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="Environment variable holding the API key (default: OPENAI_API_KEY).",
     )
     parser.add_argument(
+        "--max-tokens",
+        type=int,
+        default=512,
+        help="Maximum completion tokens per LLM turn (default: 512).",
+    )
+    parser.add_argument(
+        "--temperature",
+        type=float,
+        default=0.0,
+        help="Sampling temperature for LLM policies (default: 0.0).",
+    )
+    parser.add_argument(
+        "--disable-thinking",
+        action="store_true",
+        help="Send chat_template_kwargs.enable_thinking=False to OpenAI-compatible endpoints.",
+    )
+    parser.add_argument(
+        "--no-stop-tag",
+        action="store_true",
+        help="Disable stopping generation on '</tool_call>' for MultiTurnLLMPolicy.",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=Path("outputs/eval_results.json"),
@@ -132,11 +154,18 @@ def build_policy(name: str, args: argparse.Namespace) -> AgentPolicy:
                 api_base=args.api_base,
                 model=args.model,
                 api_key_env=args.api_key_env,
+                temperature=args.temperature,
+                max_tokens=args.max_tokens,
+                stop=None if args.no_stop_tag else ("</tool_call>",),
+                disable_thinking=args.disable_thinking,
             )
         return RandomQueryLLMPolicy(
             api_base=args.api_base,
             model=args.model,
             api_key_env=args.api_key_env,
+            temperature=args.temperature,
+            max_tokens=args.max_tokens,
+            disable_thinking=args.disable_thinking,
         )
     raise ValueError(f"Unsupported policy {name!r}; expected one of {SUPPORTED_POLICIES}.")
 

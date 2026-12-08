@@ -88,6 +88,13 @@ def test_zero_leakage(tmp_path: Path) -> None:
     assert hard_train_p.isdisjoint(hard_val_p | hard_test_p)
     assert hard_val_p.isdisjoint(hard_test_p)
 
+    # ood_scale must have 0% P-equivalence overlap with hard train and across val/test.
+    ood_scale_val_p = {r["p_equiv_hash"] for r in rows["val"] if r["tier"] == "ood_scale"}
+    ood_scale_test_p = {r["p_equiv_hash"] for r in rows["test"] if r["tier"] == "ood_scale"}
+    assert ood_scale_val_p and ood_scale_test_p
+    assert hard_train_p.isdisjoint(ood_scale_val_p | ood_scale_test_p)
+    assert ood_scale_val_p.isdisjoint(ood_scale_test_p)
+
     # ood_noisy must have 0% overlap with medium train.
     medium_train_h = {r["canonical_hash"] for r in rows["train"] if r["tier"] == "medium"}
     ood_noisy_h = {
@@ -140,6 +147,22 @@ def test_verify_zero_leakage_detects_overlap() -> None:
     }
     with pytest.raises(AssertionError):
         verify_zero_leakage(bad_hard_p)
+
+    bad_ood_scale_hard_p = {
+        "train": [{"tier": "hard", "canonical_hash": "c1", "p_equiv_hash": "same_p"}],
+        "val": [{"tier": "ood_scale", "canonical_hash": "c2", "p_equiv_hash": "same_p"}],
+        "test": [],
+    }
+    with pytest.raises(AssertionError):
+        verify_zero_leakage(bad_ood_scale_hard_p)
+
+    bad_ood_scale_val_test_p = {
+        "train": [],
+        "val": [{"tier": "ood_scale", "canonical_hash": "c1", "p_equiv_hash": "same_p"}],
+        "test": [{"tier": "ood_scale", "canonical_hash": "c2", "p_equiv_hash": "same_p"}],
+    }
+    with pytest.raises(AssertionError):
+        verify_zero_leakage(bad_ood_scale_val_test_p)
 
 
 @pytest.mark.parametrize("tier_name", ["easy", "medium", "hard", "ood_scale", "ood_noisy"])

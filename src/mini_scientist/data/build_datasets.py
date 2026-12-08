@@ -161,11 +161,11 @@ def _in_partition(tier: str, split: str, cand_canonical: str, cand_p_equiv: str)
         return False
 
     if tier == "ood_scale":
-        bucket = _hash_bucket(cand_p_equiv, 2)
+        bucket = _hash_bucket(cand_p_equiv, 10)
         if split == "val":
-            return bucket == 0
+            return bucket == 8
         if split == "test":
-            return bucket == 1
+            return bucket == 9
         return False
 
     if tier == "ood_mod_law":
@@ -344,6 +344,15 @@ def verify_zero_leakage(split_rows: dict[str, list[dict[str, Any]]]) -> dict[str
         "Hard tier p_equiv_hash leakage between val and test"
     )
 
+    ood_scale_val_p = {r["p_equiv_hash"] for r in split_rows["val"] if r["tier"] == "ood_scale"}
+    ood_scale_test_p = {r["p_equiv_hash"] for r in split_rows["test"] if r["tier"] == "ood_scale"}
+    assert hard_train_p.isdisjoint(ood_scale_val_p | ood_scale_test_p), (
+        "ood_scale p_equiv_hash leakage into hard train"
+    )
+    assert ood_scale_val_p.isdisjoint(ood_scale_test_p), (
+        "ood_scale tier p_equiv_hash leakage between val and test"
+    )
+
     med_train_h = {r["canonical_hash"] for r in split_rows["train"] if r["tier"] == "medium"}
     ood_noisy_h = {
         r["canonical_hash"]
@@ -359,6 +368,7 @@ def verify_zero_leakage(split_rows: dict[str, list[dict[str, Any]]]) -> dict[str
         "train_vs_val_test_disjoint": True,
         "val_vs_test_disjoint": True,
         "hard_p_equiv_disjoint": True,
+        "ood_scale_vs_hard_train_p_equiv_disjoint": True,
         "ood_noisy_vs_medium_train_disjoint": True,
     }
 

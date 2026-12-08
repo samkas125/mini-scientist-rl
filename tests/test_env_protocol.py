@@ -21,7 +21,12 @@ from mini_scientist.env.adapters.verl_adapter import (
     mask_trajectory_messages,
 )
 from mini_scientist.env.bool_lab_env import BoolLabEnv, EpisodeConfig
-from mini_scientist.env.protocol import ProtocolError, parse_tool_call
+from mini_scientist.env.protocol import ProtocolError, build_system_prompt, parse_tool_call
+from mini_scientist.eval.baselines import (
+    MultiTurnLLMPolicy,
+    RandomQueryLLMPolicy,
+    _OpenAIChatClient,
+)
 
 
 def _xor_episode_config(budget: int = 8, noise_rate: float = 0.0) -> EpisodeConfig:
@@ -494,3 +499,127 @@ def test_observation_loss_masking() -> None:
     assert "[1:<think>] [1:plan] [1:</think>]" in overlay
     assert "[0:<tool_response>] [0:0] [0:</tool_response>]" in overlay
     assert "[1:submit] [1:</tool_call>]" in overlay
+
+
+def test_build_system_prompt_brevity_and_oneshot() -> None:
+    """System prompt includes brevity rule, 1-shot example for x0..x{n-1}, and core clauses."""
+    prompt = build_system_prompt(n_vars=4, budget=8, noise_rate=0.0, max_batch=1)
+    assert "f(x0, x1, x2, x3) -> {0, 1}" in prompt
+    assert "Valid variables are x0..x3 (each must be 0 or 1)." in prompt
+    assert "You have a budget of 8 experiments. Noise rate: 0.0." in prompt
+    assert "Allowed operators: & (AND), | (OR), ^ (XOR), ~ (NOT), parentheses." in prompt
+    assert "run_experiment" in prompt
+    assert "submit_hypothesis" in prompt
+    assert "inputs_list" not in prompt
+    assert (
+        "Keep reasoning brief (1-3 sentences inside <think>...</think>), then output "
+        "exactly ONE <tool_call>...</tool_call> JSON block and stop immediately. "
+        "Do not fabricate <tool_response> blocks."
+    ) in prompt
+    expected_example = (
+        '<tool_call>{"name": "run_experiment", "arguments": {"inputs": '
+        '{"x0": 0, "x1": 0, "x2": 0, "x3": 0}}}</tool_call>'
+    )
+    assert expected_example in prompt
+
+    batched_prompt = build_system_prompt(n_vars=6, budget=12, noise_rate=0.1, max_batch=3)
+    assert "f(x0, x1, x2, x3, x4, x5) -> {0, 1}" in batched_prompt
+    assert "Valid variables are x0..x5 (each must be 0 or 1)." in batched_prompt
+    assert "You have a budget of 12 experiments. Noise rate: 0.1." in batched_prompt
+    assert "inputs_list" in batched_prompt
+    assert (
+        '{"x0": 0, "x1": 0, "x2": 0, "x3": 0, "x4": 0, "x5": 0}'
+    ) in batched_prompt
+
+
+def test_openai_chat_client_stop_and_thinking_kwargs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """_OpenAIChatClient sends stop/chat_template_kwargs and repairs stripped </tool_call>."""
+    captured_requests: list[dict[str, object]] = []
+    mock_response_body: dict[str, object] = {}
+
+    class _DummyResponse:
+        def __init__(self, body: dict[str, object]) -> None:
+            self._raw = json.dumps(body).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._raw
+
+        def __enter__(self) -> _DummyResponse:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    def _fake_urlopen(req: object, timeout: float = 0.0) -> _DummyResponse:
+        del timeout
+        data = json.loads(req.data.decode("utf-8"))  # type: ignore[attr-defined]
+        captured_requests.append(data)
+        return _DummyResponse(mock_response_body)
+
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen)
+
+    # 1. With stop=("</tool_call>",) and disable_thinking=True, stripped </tool_call> is restored.
+    mock_response_body.clear()
+    mock_response_body.update(
+        {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {
+                        "content": (
+                            "<think>Probe origin first.</think>\n"
+                            '<tool_call>{"name": "run_experiment", '
+                            '"arguments": {"inputs": {"x0": 0, "x1": 0}}}'
+                        )
+                    },
+                }
+            ]
+        }
+    )
+    client = _OpenAIChatClient(
+        api_base="http://127.0.0.1:8000/v1",
+        model="test-model",
+        stop=("</tool_call>",),
+        disable_thinking=True,
+    )
+    reply = client.chat([{"role": "user", "content": "hi"}])
+    assert captured_requests[-1]["stop"] == ["</tool_call>"]
+    assert captured_requests[-1]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert reply.endswith("</tool_call>")
+    parsed = parse_tool_call(reply)
+    assert parsed.name == "run_experiment"
+    assert parsed.arguments == {"inputs": {"x0": 0, "x1": 0}}
+
+    # 2. If </tool_call> is already present, do not duplicate it.
+    mock_response_body["choices"][0]["message"]["content"] = (  # type: ignore[index]
+        '<tool_call>{"name": "submit_hypothesis", "arguments": {"expression": "x0"}}</tool_call>'
+    )
+    reply_complete = client.chat([{"role": "user", "content": "submit"}])
+    assert reply_complete.count("</tool_call>") == 1
+
+    # 3. Default client omits stop and chat_template_kwargs.
+    plain_client = _OpenAIChatClient(api_base="http://127.0.0.1:8000/v1", model="test-model")
+    plain_client.chat([{"role": "user", "content": "hi"}])
+    assert "stop" not in captured_requests[-1]
+    assert "chat_template_kwargs" not in captured_requests[-1]
+
+    # 4. Policy wiring defaults and overrides.
+    multi_default = MultiTurnLLMPolicy(api_base="http://127.0.0.1:8000/v1", model="test-model")
+    assert multi_default.client.stop == ("</tool_call>",)
+    assert multi_default.client.disable_thinking is False
+
+    multi_custom = MultiTurnLLMPolicy(
+        api_base="http://127.0.0.1:8000/v1",
+        model="test-model",
+        stop=None,
+        disable_thinking=True,
+    )
+    assert multi_custom.client.stop is None
+    assert multi_custom.client.disable_thinking is True
+
+    rand_custom = RandomQueryLLMPolicy(
+        api_base="http://127.0.0.1:8000/v1",
+        model="test-model",
+        disable_thinking=True,
+    )
+    assert rand_custom.client.disable_thinking is True

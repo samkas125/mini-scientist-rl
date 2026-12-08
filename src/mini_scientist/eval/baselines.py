@@ -754,6 +754,8 @@ class _OpenAIChatClient:
         temperature: float = 0.0,
         max_tokens: int = 512,
         timeout: float = 60.0,
+        stop: Sequence[str] | None = None,
+        disable_thinking: bool = False,
     ) -> None:
         self.api_base = api_base.rstrip("/")
         self.model = model
@@ -761,16 +763,22 @@ class _OpenAIChatClient:
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.timeout = timeout
+        self.stop = tuple(stop) if stop is not None else None
+        self.disable_thinking = disable_thinking
 
     def chat(self, messages: list[dict[str, str]]) -> str:
         """Send ``messages`` to ``/chat/completions`` and return assistant message content."""
         url = f"{self.api_base}/chat/completions"
-        payload = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
             "temperature": self.temperature,
             "max_tokens": self.max_tokens,
         }
+        if self.stop:
+            payload["stop"] = list(self.stop)
+        if self.disable_thinking:
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
         headers = {"Content-Type": "application/json"}
         api_key = os.environ.get(self.api_key_env, "").strip()
         if api_key:
@@ -799,14 +807,26 @@ class _OpenAIChatClient:
 
         try:
             data = json.loads(raw)
-            content = data["choices"][0]["message"]["content"]
-        except (json.JSONDecodeError, KeyError, IndexError, TypeError) as exc:
+            choice = data["choices"][0]
+            content = choice["message"]["content"]
+            finish_reason = choice.get("finish_reason")
+        except (json.JSONDecodeError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise LLMClientError(
                 f"Malformed JSON response from LLM endpoint ({url}): {exc}"
             ) from exc
 
         if not isinstance(content, str):
             raise LLMClientError(f"Expected string content from LLM endpoint, got {type(content)}")
+
+        if (
+            self.stop
+            and "</tool_call>" in self.stop
+            and finish_reason == "stop"
+            and "<tool_call>" in content
+            and "</tool_call>" not in content
+        ):
+            content = f"{content}</tool_call>"
+
         return content
 
 
@@ -824,6 +844,8 @@ class MultiTurnLLMPolicy(AgentPolicy):
         max_tokens: int = 512,
         timeout: float = 60.0,
         raise_on_error: bool = True,
+        stop: Sequence[str] | None = ("</tool_call>",),
+        disable_thinking: bool = False,
     ) -> None:
         self.client = _OpenAIChatClient(
             api_base=api_base,
@@ -832,6 +854,8 @@ class MultiTurnLLMPolicy(AgentPolicy):
             temperature=temperature,
             max_tokens=max_tokens,
             timeout=timeout,
+            stop=stop,
+            disable_thinking=disable_thinking,
         )
         self.raise_on_error = raise_on_error
 
@@ -940,6 +964,7 @@ class RandomQueryLLMPolicy(AgentPolicy):
         max_tokens: int = 512,
         timeout: float = 60.0,
         raise_on_error: bool = True,
+        disable_thinking: bool = False,
     ) -> None:
         self.client = _OpenAIChatClient(
             api_base=api_base,
@@ -948,6 +973,7 @@ class RandomQueryLLMPolicy(AgentPolicy):
             temperature=temperature,
             max_tokens=max_tokens,
             timeout=timeout,
+            disable_thinking=disable_thinking,
         )
         self.raise_on_error = raise_on_error
 
