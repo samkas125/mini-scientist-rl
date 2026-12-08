@@ -1,0 +1,62 @@
+experiment_name: boollab-grpo-qwen3b-a100
+seed: 42
+
+model:
+  name: Qwen/Qwen2.5-3B-Instruct
+  alternative_flagship: Qwen/Qwen3-4B
+  dtype: bfloat16
+  lora:
+    enabled: true
+    r: 32
+    alpha: 64
+    target_modules: all-linear
+    dropout: 0.0
+
+algorithm:
+  name: grpo
+  variant: dr_grpo
+  loss_aggregation: token_mean
+  observation_loss_masking: true
+  group_size: 8
+  prompts_per_step: 16
+  rollouts_per_step: 128
+  grad_accum_steps: 4
+  learning_rate: 1.0e-5
+  lr_scheduler: cosine
+  warmup_ratio: 0.05
+  kl_coef: 0.01
+  kl_coef_hard: 0.005
+  clip_eps: 0.2
+  total_steps: 400
+
+rollout:
+  engine: vllm
+  colocated_sleep_mode: true
+  gpu_memory_utilization: 0.45
+  temperature_train: 1.0
+  temperature_eval: 0.0
+  max_context_length_easy_med: 4096
+  max_context_length_hard: 6144
+  max_batch_queries: 1
+
+reward:
+  alpha_eff: 0.25
+  missing_submission_penalty: -0.20
+  malformed_call_penalty: -0.02
+  malformed_call_cap: -0.10
+  duplicate_query_penalty: -0.02
+  duplicate_query_cap: -0.10
+  enable_partial_credit: false
+
+curriculum_config: configs/curriculum.yaml
+data_dir: data/full
+output_dir: outputs/grpo_qwen3b_a100
+
+smoke_override:
+  model_name: Qwen/Qwen2.5-1.5B-Instruct
+  tiers:
+    - easy
+  total_steps: 50
+  prompts_per_step: 8
+  group_size: 4
+  output_dir: outputs/grpo_smoke_1_5b

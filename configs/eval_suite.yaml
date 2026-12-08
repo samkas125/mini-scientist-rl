@@ -1,0 +1,31 @@
+data_dir: data/default
+split: test
+output_dir: outputs/eval
+
+tiers:
+  - easy
+  - medium
+  - hard
+  - ood_scale
+  - ood_noisy
+  - ood_mod_law
+
+policies:
+  - oracle
+  - ofat
+  - random
+
+metrics:
+  - pass_at_1
+  - mean_queries
+  - mean_reward
+  - mean_bits_per_query
+  - ofat_rate
+  - duplicate_rate
+  - active_focus
+  - splitting_score
+  - noise_replication_rate
+
+llm:
+  temperature: 0.0
+  max_tokens: 512

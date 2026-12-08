@@ -1,0 +1,126 @@
+tiers:
+  easy:
+    domain: bool_lab
+    n_vars: 4
+    k_active: 2
+    max_depth: 2
+    noise_rate: 0.0
+    budget: 8
+    max_turns: 10
+    balance_min: 0.125
+    balance_max: 0.875
+    gate_probs:
+      and: 0.40
+      or: 0.35
+      xor: 0.25
+    train_count: 4000
+    val_count: 250
+    test_count: 250
+
+  medium:
+    domain: bool_lab
+    n_vars: 6
+    k_active: 3
+    max_depth: 3
+    noise_rate: 0.0
+    budget: 14
+    max_turns: 16
+    balance_min: 0.125
+    balance_max: 0.875
+    gate_probs:
+      and: 0.40
+      or: 0.35
+      xor: 0.25
+    train_count: 6000
+    val_count: 250
+    test_count: 250
+
+  hard:
+    domain: bool_lab
+    n_vars: 8
+    k_active: 4
+    max_depth: 4
+    noise_rate: 0.0
+    budget: 22
+    max_turns: 24
+    balance_min: 0.125
+    balance_max: 0.875
+    gate_probs:
+      and: 0.40
+      or: 0.35
+      xor: 0.25
+    train_count: 6000
+    val_count: 250
+    test_count: 250
+
+  ood_scale:
+    domain: bool_lab
+    n_vars: 10
+    k_active: 4
+    max_depth: 4
+    noise_rate: 0.0
+    budget: 28
+    max_turns: 30
+    balance_min: 0.125
+    balance_max: 0.875
+    gate_probs:
+      and: 0.40
+      or: 0.35
+      xor: 0.25
+    train_count: 0
+    val_count: 250
+    test_count: 250
+
+  ood_noisy:
+    domain: bool_lab
+    n_vars: 6
+    k_active: 3
+    max_depth: 3
+    noise_rate: 0.10
+    budget: 24
+    max_turns: 26
+    balance_min: 0.125
+    balance_max: 0.875
+    gate_probs:
+      and: 0.40
+      or: 0.35
+      xor: 0.25
+    train_count: 0
+    val_count: 250
+    test_count: 250
+
+  ood_mod_law:
+    domain: mod_law
+    n_vars: 4
+    k_active: 2
+    k_active_max: 3
+    modulus: 5
+    max_degree: 2
+    noise_rate: 0.0
+    budget: 16
+    max_turns: 18
+    train_count: 0
+    val_count: 250
+    test_count: 250
+
+curriculum_schedule:
+  - stage: 1
+    name: warmup_easy
+    step_start: 0
+    step_end: 80
+    weights:
+      easy: 1.0
+  - stage: 2
+    name: core_easy_medium
+    step_start: 80
+    step_end: 220
+    weights:
+      easy: 0.30
+      medium: 0.70
+  - stage: 3
+    name: hard_mastery
+    step_start: 220
+    step_end: 400
+    weights:
+      medium: 0.20
+      hard: 0.80
